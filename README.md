@@ -63,6 +63,25 @@ With unknown cached token counts, the report uses the exact interval for this pr
 
 Each scenario holds logged usage, model selection and cached counts fixed; only price rates change. The delta is calculated using the same unknown cache count in both scenarios, so an identical price table yields exactly zero difference. Negative delta is savings, positive is additional spending.
 
+## Per-attempt reconciliation (optional)
+
+The estimate can now be reconciled with one independently supplied amount per attempt, rather than only comparing totals (which can hide compensating errors). Run:
+
+```sh
+python -m inference_cost_lens examples/usage.jsonl examples/prices.json --details
+python -m inference_cost_lens usage.jsonl prices.json --reconcile reference.json
+```
+
+`--details` adds a sorted per-attempt ledger, without prompts or responses. `--reconcile` uses this JSON shape:
+
+```json
+{"currency":"USD","kind":"independent_estimate","attempts":[{"request_id":"demo","attempt":0,"usd":"0.000250"}]}
+```
+
+Choose `independent_estimate` for separately calculated estimates, or `billed_charge` only for supplied billed charges. The label is a user claim, not authenticated by the application. The exact decimal comparison (up to 18 decimal places) marks an amount `exact`, `within_interval`, or `outside_interval`. Missing and extra reference rows are findings; duplicate reference keys are invalid input. An in-range amount does not prove exact cache usage, and no rounding tolerance is silently applied. A reference should identify per-attempt charges in the same units and same fee scope as the price model; taxes, subscriptions, credits or invoice rounding can cause expected discrepancies. Exit 0 means consistent, 1 means mismatch, and 2 means malformed input. `--reconcile` cannot be combined with `--scenario`, avoiding ambiguous price comparisons. Ordinary CLI results are otherwise unchanged.
+
+The [live local-model validation](validation/local-model-reconciliation.md) tests actual per-request usage, failed response validation and retries, using separately calculated hypothetical rates (not a bill).
+
 ## Reproducible synthetic example
 
 The supplied three-attempt fixture represents two requests and one retry. The baseline report estimates total cost between **$0.0162 and $0.0225**, depending on the unknown cached input count. The hypothetical alternative reduces this estimated cost; its price-only delta is bounded by the joint cache uncertainty. Run the example above to inspect per-model breakdown and the scenario difference. These figures describe only the synthetic fixture.

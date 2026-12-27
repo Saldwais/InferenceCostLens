@@ -266,18 +266,104 @@ def compare(rows: Iterable[Usage], baseline: dict[str, Rate],
             "scope": "Same usage and cached token counts; prices only"}
 
 
+def _reference_amount(value):
+    if type(value) not in (int, str, Decimal):
+        raise ValidationError("reference usd must be a decimal number or decimal string")
+    try:
+        amount = Decimal(value)
+    except (InvalidOperation, ValueError):
+        raise ValidationError("reference usd invalid decimal") from None
+    if not amount.is_finite() or amount < 0 or amount > Decimal(10**24) or not -18 <= amount.as_tuple().exponent <= 24:
+        raise ValidationError("reference usd must be finite, 0..10^24, up to 18 decimal places")
+    return amount
+
+
+def attempt_details(rows, rates):
+    """Ordered, audit-friendly per-attempt ledger without prompts or responses."""
+    rows = list(rows)
+    analyze(rows, rates)  # validate all rows/rates before producing partial output
+    result = []
+    for row in sorted(rows, key=lambda r: (r.request_id, r.attempt)):
+        cost, savings = attempt_cost(row, rates[row.model])
+        result.append({"request_id": row.request_id, "attempt": row.attempt,
+                       "model": row.model, "status": row.status,
+                       "input_tokens": row.input_tokens, "output_tokens": row.output_tokens,
+                       "cached_input_tokens": row.cached_input_tokens,
+                       "cost_usd": cost.report(), "cache_savings_usd": savings.report()})
+    return result
+
+
+def reconcile(rows, rates, reference):
+    """Reconcile every attempt against an independently supplied USD amount.
+
+    This is strict interval comparison, not provider invoice authentication.
+    A reference explicitly labeled hypothetical is never called a bill.
+    """
+    _object(reference, "reference", ("currency", "kind", "attempts"))
+    if reference["currency"] != "USD" or reference["kind"] not in ("billed_charge", "independent_estimate"):
+        raise ValidationError("reference must specify USD and kind billed_charge or independent_estimate")
+    if not isinstance(reference["attempts"], list):
+        raise ValidationError("reference attempts must be an array")
+    refs = {}
+    for item in reference["attempts"]:
+        _object(item, "reference attempt", ("request_id", "attempt", "usd"))
+        key = (_name(item["request_id"], "request_id"), _nonnegative_int(item["attempt"], "attempt"))
+        if key in refs:
+            raise ValidationError(f"duplicate reference attempt: {key!r}")
+        refs[key] = _reference_amount(item["usd"])
+    details = attempt_details(rows, rates)
+    keys = {(item["request_id"], item["attempt"]) for item in details}
+    findings = []
+    with localcontext() as ctx:
+        ctx.prec = 60
+        for item in details:
+            key = (item["request_id"], item["attempt"])
+            if key not in refs:
+                item["reference_status"] = "missing"
+                findings.append({"request_id": key[0], "attempt": key[1], "code": "MISSING_REFERENCE"})
+                continue
+            amount = refs[key]
+            low = Decimal(item["cost_usd"]["low"])
+            high = Decimal(item["cost_usd"]["high"])
+            item["reference_usd"] = format(amount, "f")
+            item["reference_minus_estimate_usd"] = Range(amount-high, amount-low).report()
+            if amount < low or amount > high:
+                item["reference_status"] = "outside_interval"
+                findings.append({"request_id": key[0], "attempt": key[1], "code": "OUTSIDE_INTERVAL"})
+            else:
+                item["reference_status"] = "exact" if low == high else "within_interval"
+        for key in sorted(refs.keys() - keys):
+            findings.append({"request_id": key[0], "attempt": key[1], "code": "EXTRA_REFERENCE"})
+        total = sum(refs.values(), Decimal(0))
+    return {"reference_kind": reference["kind"], "currency": "USD",
+            "reference_rows": len(refs), "usage_rows": len(details),
+            "matched_rows": len(keys & refs.keys()), "reference_total_usd": format(total, "f"),
+            "status": "MISMATCH" if findings else "CONSISTENT",
+            "findings": findings, "attempts": details,
+            "limitation": "Compares exact supplied amounts to estimated intervals; does not authenticate bills or infer unlogged attempts. Within an interval is not an exact match."}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("usage", type=Path, help="JSONL usage log")
     parser.add_argument("prices", type=Path, help="JSON price table (USD)")
-    parser.add_argument("--scenario", type=Path, help="Optional alternative price table")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scenario", type=Path, help="Optional alternative price table")
+    mode.add_argument("--reconcile", type=Path, help="Per-attempt independent reference amounts (USD)")
+    parser.add_argument("--details", action="store_true", help="Include baseline per-attempt ledger")
     args = parser.parse_args(argv)
     try:
         rows = load_usage(args.usage)
         rates = load_rates(args.prices)
         result = (compare(rows, rates, load_rates(args.scenario))
                   if args.scenario else analyze(rows, rates))
+        if args.details:
+            result["attempt_details"] = attempt_details(rows, rates)
+        if args.reconcile:
+            result["reconciliation"] = reconcile(rows, rates, strict_load(args.reconcile.read_text(encoding="utf-8")))
         print(json.dumps(result, indent=2))
+        if args.reconcile and result["reconciliation"]["findings"]:
+            return 1
     except (OSError, ValueError, TypeError, UnicodeError) as exc:
         print(f"inference-cost-lens: {exc}", file=sys.stderr)
         return 2
