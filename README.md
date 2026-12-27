@@ -1,5 +1,7 @@
 # InferenceCostLens
 
+![InferenceCostLens marketing illustration](docs/marketing/project-cover.jpg)
+
 An offline, zero-runtime-dependency analyzer for inference usage costs, retries, and cache uncertainty. Created by Saleh Aldwais.
 
 Teams operating AI models may record token counts without understanding the financial impact of retries, cache accounting, failed attempts, or hypothetical price changes. InferenceCostLens puts these quantities in one reproducible JSON report. It uses user-supplied prices, not undocumented live pricing.
