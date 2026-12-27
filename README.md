@@ -1,6 +1,8 @@
 # InferenceCostLens
 
-![InferenceCostLens marketing illustration](docs/marketing/project-cover.jpg)
+[![InferenceCostLens project showcase and documented evidence](docs/marketing/project-evidence.jpg)](https://github.com/Saldwais/InferenceCostLens/blob/main/validation/new-case-study/sqlite-runtime-audit.md)
+
+**[Explore the documented evidence](https://github.com/Saldwais/InferenceCostLens/blob/main/validation/new-case-study/sqlite-runtime-audit.md)** · [View original project artwork](docs/marketing/project-cover.jpg)
 
 An offline, zero-runtime-dependency analyzer for inference usage costs, retries, and cache uncertainty. Created by Saleh Aldwais.
 
