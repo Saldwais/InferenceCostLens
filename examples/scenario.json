@@ -1,0 +1,7 @@
+{
+  "currency": "USD",
+  "models": {
+    "synthetic-small": {"input":"1","output":"4","cached_input":"0.25","per_call":"0.0001"},
+    "synthetic-large": {"input":"3","output":"8","cached_input":"0.75"}
+  }
+}

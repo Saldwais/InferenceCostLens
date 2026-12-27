@@ -1,0 +1,3 @@
+{"request_id":"request-a","attempt":0,"model":"synthetic-small","input_tokens":1200,"output_tokens":400,"cached_input_tokens":1000,"status":"success"}
+{"request_id":"request-b","attempt":0,"model":"synthetic-small","input_tokens":2000,"output_tokens":100,"cached_input_tokens":0,"status":"error"}
+{"request_id":"request-b","attempt":1,"model":"synthetic-large","input_tokens":2100,"output_tokens":500,"cached_input_tokens":null,"status":"success"}
