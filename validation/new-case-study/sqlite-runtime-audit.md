@@ -27,7 +27,7 @@ The prices are explicitly hypothetical ($2 per million input tokens, $6 per mill
 - CLI `--reconcile exact.json`: CONSISTENT, 10/10 exact, total $0.002658, exit 0.
 - 5 retries, hypothetical retry subtotal $0.001288 (48.46%); rejected attempts subtotal $0.001370 (51.54%).
 - Deliberately omitted one reference: MISMATCH, 9/10, MISSING_REFERENCE for rtree attempt 1, exit 1.
-- Total observed local request wall time 9.8356 seconds (includes local transport; not a throughput benchmark).
+- Total observed local request wall time 9.8352 seconds (includes local transport; not a throughput benchmark).
 
 CostLens distinguishes the cost of failed application responses from retry overhead and finds missing ledger entries. It doesn't authenticate invoices, measure electricity or identify unobserved calls. This small extraction task does not establish production model quality or vendor savings. No affiliation with SQLite is implied.
 
