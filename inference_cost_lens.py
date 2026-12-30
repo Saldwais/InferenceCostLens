@@ -343,6 +343,40 @@ def reconcile(rows, rates, reference):
             "limitation": "Compares exact supplied amounts to estimated intervals; does not authenticate bills or infer unlogged attempts. Within an interval is not an exact match."}
 
 
+def check_budget(result, budget_usd, model_limits=None):
+    """Classify spending against limits, preserving unknown-cache uncertainty."""
+    analysis = result.get("scenario", result)
+    checks = []
+
+    def add(scope, model, bucket, raw_limit):
+        limit = _rate(raw_limit, "budget for " + (model if model is not None else "total"))
+        low = Decimal(bucket["cost"]["low"])
+        high = Decimal(bucket["cost"]["high"])
+        if high <= limit:
+            status = "within_budget"
+        elif low > limit:
+            status = "exceeded"
+        else:
+            status = "uncertain"
+        with localcontext() as ctx:
+            ctx.prec = 60
+            remaining = Range(limit - high, limit - low).report()
+        checks.append({"scope": scope, "model": model,
+                       "limit_usd": format(limit, "f"),
+                       "cost_usd": bucket["cost"],
+                       "remaining_usd": remaining, "status": status})
+
+    if budget_usd is not None:
+        add("total", None, analysis["total"], budget_usd)
+    for model in sorted(model_limits or {}):
+        _name(model, "budget model")
+        bucket = analysis["by_model"].get(model, _serialize(_bucket()))
+        add("model", model, bucket, model_limits[model])
+    return {"passed": all(c["status"] == "within_budget" for c in checks),
+            "priced_as": "scenario" if "scenario" in result else "baseline",
+            "checks": checks}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("usage", type=Path, help="JSONL usage log")
@@ -351,6 +385,8 @@ def main(argv=None):
     mode.add_argument("--scenario", type=Path, help="Optional alternative price table")
     mode.add_argument("--reconcile", type=Path, help="Per-attempt independent reference amounts (USD)")
     parser.add_argument("--details", action="store_true", help="Include baseline per-attempt ledger")
+    parser.add_argument("--budget-usd", help="Fail with exit 1 unless the upper estimated cost is within this USD budget")
+    parser.add_argument("--model-budgets", type=Path, help="JSON object mapping model names to USD budget limits")
     args = parser.parse_args(argv)
     try:
         rows = load_usage(args.usage)
@@ -361,7 +397,20 @@ def main(argv=None):
             result["attempt_details"] = attempt_details(rows, rates)
         if args.reconcile:
             result["reconciliation"] = reconcile(rows, rates, strict_load(args.reconcile.read_text(encoding="utf-8")))
+        if args.budget_usd is not None or args.model_budgets is not None:
+            limits = None
+            if args.model_budgets is not None:
+                limits = strict_load(args.model_budgets.read_text(encoding="utf-8"))
+                if not isinstance(limits, dict) or not limits:
+                    raise ValidationError("model budgets must be a nonempty JSON object")
+                unknown = sorted(set(limits) - rates.keys() -
+                                 {row.model for row in rows})
+                if unknown:
+                    raise ValidationError("unknown budget model: " + ", ".join(unknown))
+            result["budget"] = check_budget(result, args.budget_usd, limits)
         print(json.dumps(result, indent=2))
+        if "budget" in result and not result["budget"]["passed"]:
+            return 1
         if args.reconcile and result["reconciliation"]["findings"]:
             return 1
     except (OSError, ValueError, TypeError, UnicodeError) as exc:

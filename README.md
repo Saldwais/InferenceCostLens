@@ -103,3 +103,15 @@ The supplied three-attempt fixture represents two requests and one retry. The ba
 Tests cover exact decimal math, cache boundaries, attempt tracking, per-model totals, missing rates, input validation, correlated scenario bounds, a synthetic example and CLI error handling. The CI matrix runs tests and both CLI examples on Python 3.10–3.13. No provider calls occur. Contributions should include reproducible tests and distinguish synthetic examples from observed invoices.
 
 MIT License.
+
+## Budget checks for CI
+
+```sh
+python -m inference_cost_lens examples/usage.jsonl examples/prices.json --budget-usd 0.03
+```
+
+The command exits with 1 if the upper estimated cost exceeds the budget. It distinguishes `exceeded` (even the lower estimate is too high) from `uncertain` (only some cache assumptions fit). `--model-budgets limits.json` accepts an object such as `{"synthetic-large": "0.02"}`. With `--scenario`, the budget applies to the alternative prices. Spending exactly equal to the limit passes. This checks recorded usage; it does not stop live API requests.
+
+## Latest verification
+
+On December 30, 2026, `python3 -m unittest discover -s tests -v`: **59/59 tests passed**. See [verification results](validation/2026-12-30-development.md). Budgets use supplied prices and recorded usage. No model provider was called.
